@@ -464,6 +464,24 @@ def convert_info(root, new_root, data_file_size_in_mb, video_file_size_in_mb):
     write_info(dataset_info, new_root)
 
 
+def update_info_totals(new_root: Path, episodes_metadata: list[dict[str, Any]]) -> None:
+    """Set total_frames/total_episodes/splits from the converted data instead of trusting the v2.1 info.json.
+
+    LeRobotDataset.__len__ returns info["total_frames"], so a stale value makes DataLoader raise IndexError.
+    """
+    info = load_json(new_root / INFO_PATH)
+    total_frames = episodes_metadata[-1]["dataset_to_index"] if episodes_metadata else 0
+    if info["total_frames"] != total_frames or info["total_episodes"] != len(episodes_metadata):
+        logger.warning(
+            f"info.json totals ({info['total_frames']} frames, {info['total_episodes']} episodes) do not match "
+            f"the data ({total_frames} frames, {len(episodes_metadata)} episodes); using the data."
+        )
+    info["total_frames"] = total_frames
+    info["total_episodes"] = len(episodes_metadata)
+    info["splits"] = {"train": f"0:{len(episodes_metadata)}"}
+    write_info(DatasetInfo.from_dict(info), new_root)
+
+
 def convert_dataset(
     repo_id: str,
     branch: str | None = None,
@@ -517,6 +535,7 @@ def convert_dataset(
     convert_info(root, new_root, data_file_size_in_mb, video_file_size_in_mb)
     convert_tasks(root, new_root)
     episodes_metadata = convert_data(root, new_root, data_file_size_in_mb)
+    update_info_totals(new_root, episodes_metadata)
     episodes_videos_metadata = convert_videos(root, new_root, video_file_size_in_mb)
     convert_episodes_metadata(root, new_root, episodes_metadata, episodes_videos_metadata)
 
